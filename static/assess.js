@@ -306,7 +306,7 @@ function survey(f){
 function form(f){
  const childRecord=f.type==='person'&&!isRoster(f);
  return `<form id="ev-form" onsubmit="event.preventDefault();EvalUI.saveDoc()"><fieldset ${savingForm?'disabled':''}>
- <section class="card"><div class="ev-line"><h3>${titleFor(f)}${legacy(f)?' · แบบเดิม':''}</h3>${btn('＋ เริ่มใบใหม่',"show('"+f.type+"')")}</div>
+ <section class="card"><div class="ev-line"><h3>${titleFor(f)}${legacy(f)?' · แบบเดิม':''}</h3>${btn('เริ่มใบใหม่',"show('"+f.type+"')")}</div>
  <div class="ev-grid three">${input('วันที่จัดกิจกรรม','date',f.date,'date',10,true)}${input('สัปดาห์ที่','week',f.week,'text',12,true)}${input('หน่วยการเรียนรู้','unit',f.unit,'text',90)}
  ${input('เรื่อง / ชื่อกิจกรรม','topic',f.topic,'text',120,true)}
  ${childRecord?`<label class="field">ชื่อ–สกุลเด็ก<input value="${esc(f.name)}" readonly></label>`:''}
