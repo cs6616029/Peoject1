@@ -46,6 +46,8 @@ if not DEMO:
 seed['history']=[]
 INITIAL={'db':seed,'artworks':[],'classArt':[],'classTheme':'fish','morningDate':'','qrSerial':0}
 store=ModuleStore(engine,meta,state,INITIAL)
+from staff import Staff,ACTIONS
+staff=Staff(engine,meta,USER)
 app=FastAPI(title='Little Steps V8_01',version='V8_01',docs_url=None,redoc_url=None,openapi_url=None)
 app.add_middleware(SessionMiddleware,secret_key=SECRET,session_cookie='ls_session',max_age=8*3600,same_site='strict',https_only=os.getenv('HTTPS_ONLY','0')=='1')
 MAX=32*1024*1024
@@ -60,6 +62,8 @@ async def security(request:Request,call_next):
             if int(request.headers.get('content-length','0'))>limit:return JSONResponse({'detail':'Request too large'},413)
         except ValueError:return JSONResponse({'detail':'Invalid length'},400)
     r=await call_next(request)
+    if request.url.path in ACTIONS and r.status_code<300 and request.scope.get("session",{}).get("user"):
+        staff.record(request,ACTIONS[request.url.path])
     r.headers['Cache-Control']='no-store';r.headers['X-Content-Type-Options']='nosniff';r.headers['Referrer-Policy']='same-origin';r.headers['X-Frame-Options']='DENY'
     r.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     return r
@@ -67,6 +71,7 @@ async def security(request:Request,call_next):
 def role(r):
     user=r.session.get('user')
     if ADMIN_HASH and user=='admin' and r.session.get('role')=='admin' and r.session.get('admin_version')==hashlib.sha256(ADMIN_HASH.encode()).hexdigest():return 'admin'
+    if staff.valid(r):return 'teacher'
     if user==USER and r.session.get('role','teacher')=='teacher':return 'teacher'
     return None
 
@@ -74,7 +79,8 @@ def auth(r):
     if not role(r):raise HTTPException(401,'Please sign in')
 
 from clip_library import install_clip_routes
-install_clip_routes(app,engine,meta,DATA,auth,URL)
+staff.routes(app,auth)
+install_clip_routes(app,engine,meta,DATA,auth,URL,staff.record)
 
 def require_admin(r):
     auth(r)
@@ -177,13 +183,19 @@ async def login(r:Request):
     u=f.get('username',[''])[0];p=f.get('password',[''])[0]
     is_admin=bool(ADMIN_HASH and u=='admin' and verify_admin(p))
     is_teacher=hmac.compare_digest(u.encode(),USER.encode()) and hmac.compare_digest(p.encode(),PASSWORD.encode())
-    if not(is_admin or is_teacher):return HTMLResponse(LOGIN.replace('MESSAGE','ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'),401)
+    from starlette.concurrency import run_in_threadpool
+    version=await run_in_threadpool(staff.verify,u,p)
+    if not(is_admin or is_teacher or version):return HTMLResponse(LOGIN.replace('MESSAGE','ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'),401)
     with lock: failures.pop(ip,None)
-    r.session.clear();r.session.update(user='admin' if is_admin else USER,role='admin' if is_admin else 'teacher')
+    r.session.clear();r.session.update(user=u,role='admin' if is_admin else 'teacher')
+    if version:r.session['staff_version']=version
+    staff.record(r,'เข้าสู่ระบบ')
     if is_admin:r.session['admin_version']=hashlib.sha256(ADMIN_HASH.encode()).hexdigest()
     return RedirectResponse('/',303)
 @app.post('/api/logout')
-def logout(r:Request):r.session.clear();return {'ok':True}
+def logout(r:Request):
+    if role(r):staff.record(r,'ออกจากระบบ')
+    r.session.clear();return {'ok':True}
 @app.get('/api/state')
 def get_state(r:Request):
     auth(r); rev,data=read_state(); return {'revision':rev,'data':data,'demo':DEMO,'ai':text_ready(DEMO),'image_ai':image_ready(),'ai_provider':provider(),'ai_model':model_name(),'quiz_ai':quiz_text_ready(DEMO)}
@@ -268,7 +280,7 @@ async def put_state(r:Request):
     if old['db'].get('teachingForms') and 'teachingForms' not in d['db']:
         raise HTTPException(409,'กรุณาโหลดเว็บรุ่นใหม่ก่อนบันทึก')
     protect_lessons(r,old['db'],d['db'])
-    return {'revision':store.commit(rev,split(d))}
+    return {'revision':store.commit(rev,split(d),staff.changes(r,split(old),split(d)))}
 
 def aggregate(d):
     db=d['db'];day=today();children=db['children'];logs=db['attendanceLogs'];latest={}
@@ -489,7 +501,7 @@ def config_flags():
 @app.get('/api/bootstrap')
 def bootstrap(r:Request):
     auth(r);rev,groups=store.read()
-    return {'revision':rev,'modules':groups,'dashboard':aggregate(join(groups)),'role':role(r),**config_flags()}
+    return {'revision':rev,'modules':groups,'dashboard':aggregate(join(groups)),'role':role(r),'username':r.session['user'],'manager':staff.manager(r),**config_flags()}
 
 @app.get('/api/modules')
 def modules_list(r:Request):
@@ -506,6 +518,7 @@ async def modules_batch(r:Request):
     except (KeyError,TypeError,ValueError):raise HTTPException(422,'Invalid module update')
     rev,groups=store.read()
     if rev!=revision:raise HTTPException(409,'Another device has updated the data')
+    previous=dict(groups)
     old_db=join(groups)['db']
     for name,section in changes.items():
         if not isinstance(section,dict):raise HTTPException(422,'Invalid section')
@@ -519,7 +532,7 @@ async def modules_batch(r:Request):
     protect_lessons(r,old_db,d['db'])
     try:summary=aggregate(d)
     except (KeyError,TypeError,ValueError,AttributeError):raise HTTPException(422,'Invalid module records')
-    new_rev=store.commit(revision,changes)
+    new_rev=store.commit(revision,changes,staff.changes(r,previous,changes))
     return {'revision':new_rev,'dashboard':summary}
 
 @app.get('/api/modules/{module}')
@@ -550,12 +563,12 @@ def dashboard_data(r:Request):
 @app.post('/api/demo/reset')
 def demo_reset(r:Request,revision:int):
     auth(r)
-    if not DEMO:raise HTTPException(403,'Demo mode only')
+    if not DEMO or not staff.manager(r):raise HTTPException(403,'Demo mode only')
     current,old=read_state()
     if current!=revision:raise HTTPException(409,'Another device has updated the data')
     fresh=json.loads(json.dumps(INITIAL))
     for k in ('stories','weekPlans','artActivities'):fresh['db'][k]=old['db'].get(k,[])
-    rev=store.commit(revision,split(fresh))
+    rev=store.commit(revision,split(fresh),staff.changes(r,{},{}))
     return {'revision':rev}
 
 @app.get('/api/reports/summary')
@@ -596,7 +609,7 @@ async def student_add(r:Request):
     children=groups['students']['children'];new_id=max([x['id'] for x in children]+[0])+1
     student={**b['student'],'id':new_id,'status':'ยังไม่เช็กชื่อ','inTime':'','outTime':''}
     children.append(student);validate_state(join(groups),rev)
-    return {'revision':store.commit(rev,{'students':groups['students']}),'student':student}
+    return {'revision':store.commit(rev,{'students':groups['students']},lambda c,v:staff.record(r,('เพิ่ม' if r.method=='POST' else 'แก้ไข')+'ทะเบียนเด็ก',c,v)),'student':student}
 
 @app.put('/api/students/{student_id}')
 async def student_edit(student_id:int,r:Request):
@@ -609,7 +622,7 @@ async def student_edit(student_id:int,r:Request):
     fields={'name','fullName','studentCode','age','birthDate','enrolledDate','guardian','relationship','phone','emergencyName','emergencyPhone','pickupPerson','allergy','healthNote','careNote','photo'}
     if not set(b['student'])<=fields:raise HTTPException(422,'Unknown profile field')
     student.update(b['student']);validate_state(join(groups),rev)
-    return {'revision':store.commit(rev,{'students':groups['students']}),'student':student}
+    return {'revision':store.commit(rev,{'students':groups['students']},lambda c,v:staff.record(r,('เพิ่ม' if r.method=='POST' else 'แก้ไข')+'ทะเบียนเด็ก',c,v)),'student':student}
 
 
 from cartoon_video import install_video

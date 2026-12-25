@@ -1,0 +1,79 @@
+<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>บัญชีและประวัติการทำงาน · Little Steps</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:28px 16px;max-width:980px;background:#f2f7f4;color:#203f37;font:16px/1.6 "Leelawadee UI",Tahoma,sans-serif}
+header,.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}section,aside{background:white;border:1px solid #dae7df;border-radius:18px;padding:20px;margin:20px 0}h1{font-size:26px;margin:20px 0 0}h2{font-size:20px;margin:0}small,p{color:#506c63}a{color:#146348}button,select{cursor:pointer;border:1px solid #bdd4c9;background:white;color:#175941;padding:9px 13px;border-radius:10px;font:inherit}button:hover,.primary{color:white;background:#176347}button:disabled{opacity:.5}table{width:100%;border-collapse:collapse;text-align:left;min-width:540px}th{color:#416256;background:#ecf5ef}td,th{padding:11px 9px;border-bottom:1px solid #e4eee8}td:first-child{font-size:14px}#list{overflow:auto;margin:16px 0}.person{padding:10px 0;border-top:1px solid #edf2ef}aside{background:#fff7da}#error{color:#a12d2d}code{overflow-wrap:anywhere}button:focus-visible{outline:3px solid #dea744}
+</style>
+<header><a href="/">← Little Steps</a><strong id="me"></strong></header>
+<h1>บัญชีและประวัติการทำงาน</h1>
+<div id="error" role="alert"></div>
+<section hidden id="manage"><h2>บัญชีอาจารย์</h2><p>ทุกบัญชีใช้ข้อมูลศูนย์ร่วมกัน อาจารย์ดูประวัติของตนเองได้</p>
+<div id="people"></div><button hidden id="create" class="primary">สร้างบัญชีอาจารย์ที่ยังไม่มี</button></section>
+<aside hidden id="issued"><h2>รหัสผ่านใหม่พร้อมแล้ว</h2><p>บันทึกรหัสก่อนปิดหน้านี้ ส่งให้เจ้าของบัญชีทีละคนเท่านั้น</p>
+<div id="codes"></div><button id="download">บันทึกรหัสเป็นไฟล์ส่วนตัว</button> <button id="clear">ล้างรหัสจากหน้านี้</button></aside>
+<section><div class="row"><h2>ประวัติการทำงาน</h2><div><select hidden aria-label="กรองบัญชี" id="filter"></select> <button id="refresh">รีเฟรช</button></div></div>
+<small>เวลาไทย · เรียงจากล่าสุด · เลขรุ่นเดียวกันหมายถึงการบันทึกครั้งเดียวกัน</small>
+<div id="list"><table><thead><tr><th>วันและเวลา</th><th>บัญชี</th><th>กิจกรรม</th><th>รุ่นข้อมูล</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="empty" hidden>ยังไม่มีรายการ</div><button id="more" hidden>ดูรายการก่อนหน้า</button></section>
+<script>
+const el=id=>document.getElementById(id)
+let cursor=0,keys={},busy=false
+function make(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+async function call(url,method='GET'){
+ const res=await fetch('/api/staff/'+url,{method,headers:{'X-LS-Request':'1'}})
+ if(res.status===401){location.href='/login';throw Error('กรุณาเข้าสู่ระบบใหม่')}
+ if(!res.ok)throw Error('ดำเนินการไม่สำเร็จ โปรดตรวจสอบสิทธิ์และโหลดอีกครั้ง')
+ return res.json()
+}
+async function load(append=false){
+ try{
+ el('error').textContent=''
+ const actor=el('filter').value
+ const d=await call('history?actor='+encodeURIComponent(actor)+'&before='+(append?cursor:0))
+ el('me').textContent=d.me
+ if(d.manager){
+ el('manage').hidden=el('filter').hidden=false
+ el('people').replaceChildren()
+ el('filter').replaceChildren(new Option('ทุกบัญชี',''))
+ for(const u of new Set([d.me,...d.names,'teacher','admin']))el('filter').add(new Option(u,u))
+ el('filter').value=actor
+ for(const u of d.names){
+ let row=make('div','');row.className='row person'
+ let btn=make('button','ออกรหัสใหม่');btn.onclick=()=>issue(u)
+ row.append(make('strong',u),btn);el('people').append(row)
+ }
+ el('create').hidden=d.names.length>=4
+ }
+ if(!append)el('rows').replaceChildren()
+ for(const item of d.rows){
+ let tr=make('tr','')
+ for(const v of [new Date(item.stamp).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}),item.actor,item.action,item.revision??'–'])tr.append(make('td',v))
+ el('rows').append(tr);cursor=item.id
+ }
+ el('more').hidden=!d.more;el('empty').hidden=!!el('rows').children.length
+ }catch(e){el('error').textContent=e.message}
+}
+async function issue(u){
+ if(busy||u&&!confirm('ออกรหัสใหม่ให้ '+u+' และยกเลิกเซสชันเดิมของบัญชีนี้?'))return
+ busy=true
+ try{
+ Object.assign(keys,await call('issue?username='+encodeURIComponent(u),'POST'))
+ el('codes').replaceChildren()
+ for(const [id,pw] of Object.entries(keys)){
+ let line=make('div','');line.className='row person'
+ let code=make('code','••••••••'),toggle=make('button','แสดงรหัส')
+ toggle.onclick=()=>{const hide=code.textContent===pw;code.textContent=hide?'••••••••':pw;toggle.textContent=hide?'แสดงรหัส':'ซ่อนรหัส'}
+ line.append(make('b',id),code,toggle);el('codes').append(line)
+ }
+ el('issued').hidden=false;await load();el('issued').scrollIntoView()
+ }catch(e){el('error').textContent=e.message}finally{busy=false}
+}
+el('download').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([location.origin+'\n'+Object.entries(keys).map(x=>x.join('    ')).join('\n')],{type:'text/plain'}))
+ a.download='LittleSteps-private.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function clearKeys(){keys={};el('codes').replaceChildren();el('issued').hidden=true}
+window.addEventListener('pagehide',clearKeys)
+el('clear').onclick=clearKeys;el('create').onclick=()=>issue('')
+el('filter').onchange=el('refresh').onclick=()=>load();el('more').onclick=()=>load(true);load()
+</script></html>

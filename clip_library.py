@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 MAX_CLIP = 100 * 1024 * 1024
 
-def install_clip_routes(app, engine, meta, root, auth, database_url):
+def install_clip_routes(app, engine, meta, root, auth, database_url, audit=None):
     # Keep files next to the SQLite database, so moving the project preserves clips.
     if engine.url.get_backend_name() == 'sqlite' and engine.url.database not in (None, '', ':memory:'):
         db_path=Path(engine.url.database).resolve()
@@ -71,6 +71,7 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
             try:
                 with engine.begin() as c:
                     c.execute(insert(clips).values(id=id,**values,size=size,created=datetime.now(timezone.utc).isoformat()))
+                    if audit:audit(r,'เพิ่มคลิป',c)
                     if persistent:
                         with tmp.open('rb') as f:
                             # Keep each part below MySQL's BLOB limit.
@@ -105,12 +106,15 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
         auth(r);row(id);b=await r.json()
         if not isinstance(b,dict):raise HTTPException(422,'ข้อมูลไม่ถูกต้อง')
         values=clean(b.get('title'),b.get('category'),b.get('description',''))
-        with engine.begin() as c:c.execute(update(clips).where(clips.c.id==id).values(**values))
+        with engine.begin() as c:
+            if audit:audit(r,'แก้ไขคลิป',c)
+            c.execute(update(clips).where(clips.c.id==id).values(**values))
         return row(id)
     @app.delete('/api/clips/{id}')
     def delete_clip(id:str,r:Request):
         auth(r);row(id)
         with engine.begin() as c:
+            if audit:audit(r,'ลบคลิป',c)
             if persistent:c.execute(delete(chunks).where(chunks.c.clip==id))
             c.execute(delete(clips).where(clips.c.id==id))
         locate(id).unlink(missing_ok=True)

@@ -88,9 +88,10 @@ class ModuleStore:
                 old=c.execute(select(self.modules.c.payload).where(self.modules.c.name==group)).scalar_one_or_none()
                 if old is None:c.execute(insert(self.modules).values(name=group,payload=payload))
                 elif old!=payload:c.execute(update(self.modules).where(self.modules.c.name==group).values(payload=payload))
-    def commit(self,revision,groups):
+    def commit(self,revision,groups,audit=None):
         with self.engine.begin() as c:
             changed=c.execute(update(self.state).where(self.state.c.id==1,self.state.c.revision==revision).values(revision=revision+1))
             if changed.rowcount!=1:raise HTTPException(409,'Another device has saved data. Export unsaved work before reloading.')
             self.write(c,groups)
+            if audit:audit(c,revision+1)
         return revision+1
