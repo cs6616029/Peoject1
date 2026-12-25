@@ -19,5 +19,21 @@ vm.runInNewContext(code+`
  assert.equal(EvalUI.compare(pre,{...post,phase:'practice'}),null);
  assert.equal(EvalUI.compare(pre,{...post,setId:'different'}),null);
  assert.equal(EvalUI.compare(pre,{...post,timestamp:pre.timestamp}),null);
+ const testChild={id:20,name:'เด็กตัวอย่าง',status:'มาเรียน',pickupPerson:'ชื่อในแฟ้ม',outTime:''};
+ db.children=[testChild];db.attendanceLogs=[];
+ let confirmPickup;
+ const el=document.getElementById('mform');
+ Object.assign(el,{focus(){},querySelector(){return this},setCustomValidity(){},reportValidity(){}});
+ showModal=(title,body,cb)=>{assert(body.includes('ชื่อในแฟ้ม'));confirmPickup=cb};
+ markMorning(20,'กลับบ้าน');
+ assert.equal(testChild.status,'มาเรียน');assert.equal(db.attendanceLogs.length,0);
+ assert.strictEqual(confirmPickup({get:()=> '   '}),false);assert.equal(testChild.outTime,'');
+ confirmPickup({get:()=> ' คุณครู <ตัวอย่าง> '});
+ assert.equal(testChild.status,'กลับบ้าน');assert(testChild.outTime);
+ assert.equal(todayPickup(20),'คุณครู <ตัวอย่าง>');assert.equal(testChild.pickupPerson,'ชื่อในแฟ้ม');
+ assert(pickupHistory(20).includes('&lt;ตัวอย่าง&gt;'));
+ assert(!morningForm(testChild).includes('class="choice-icon"'));
+ markMorning(20,'กลับบ้าน');assert.equal(db.attendanceLogs.length,1);
+ db.attendanceLogs[0].time='2000-01-01T00:00:00Z';assert.equal(todayPickup(20),'');
  console.log('Visual and learning checks passed')
 `,ctx)
