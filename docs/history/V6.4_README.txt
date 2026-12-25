@@ -1,0 +1,3 @@
+V6.4: Gemini Free Tier (demo only), Ollama loopback, optional OpenAI. See README.md for setup and update instructions.
+No automatic paid provider fallback. Local paper-scan animation is available without AI API; not generative image synthesis.
+Tests: 8 unittest cases passed, including mock Gemini requests for all six text functions, quota error, disabled paid image route, Ollama mock, prior API and ArUco tests. Node syntax check passed. No real key, live network model, Ollama inference or real classroom/browser test in this revision.
