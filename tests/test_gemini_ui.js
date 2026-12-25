@@ -3,7 +3,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('static/index.html','utf8');
 const start=html.indexOf('function quizPicture(q)');
-const end=html.indexOf('const v63Tabs=',start);
+const end=html.indexOf('const v63Hub=',start);
 assert.ok(start>=0&&end>start);
 assert.ok(html.includes('สร้างคำถามด้วย AI</button>'));
 assert.ok(html.includes('เพิ่มคำถามเอง</button>'));

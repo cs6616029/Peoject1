@@ -35,5 +35,19 @@ vm.runInNewContext(code+`
  assert(!morningForm(testChild).includes('class="choice-icon"'));
  markMorning(20,'กลับบ้าน');assert.equal(db.attendanceLogs.length,1);
  db.attendanceLogs[0].time='2000-01-01T00:00:00Z';assert.equal(todayPickup(20),'');
+ const historyDay='2024-04-12';
+ db.attendanceLogs=[
+  {id:20,status:'กลับบ้าน',time:historyDay+'T16:03:00',pickedUpBy:'ผู้มารับ <ทดสอบ>'},
+  {id:20,status:'มาเรียน',time:historyDay+'T08:04:00'},
+  {id:20,status:'ลาป่วย',time:'2024-04-11T09:00:00'}
+ ];
+ db.health=[{id:20,date:historyDay,status:'ติดตามเพิ่มเติม'}];
+ const unchanged=JSON.stringify(db);
+ const record=attendanceDayRows(historyDay)[0];
+ assert.equal(record.status,'กลับบ้าน');assert.equal(record.inTime,'08:04');assert.equal(record.outTime,'16:03');
+ assert.equal(record.health,'ติดตามเพิ่มเติม');assert(attendanceDayTable(historyDay).includes('&lt;ทดสอบ&gt;'));
+ const leave=attendanceDayRows('2024-04-11')[0];assert.equal(leave.status,'ลาป่วย');assert(!leave.pickedUpBy&&!leave.inTime&&!leave.health);
+ assert(attendanceDayTable('2024-04-10').includes('ไม่มีข้อมูล'));assert.equal(JSON.stringify(db),unchanged);
+ assert(tabs().includes('คลังนิทาน'));assert(!tabs().includes('สร้างคำถาม'));assert(game().includes('สร้างคำถามด้วย AI'));
  console.log('Visual and learning checks passed')
 `,ctx)
