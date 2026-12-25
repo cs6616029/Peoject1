@@ -22,3 +22,17 @@ services:
         value: "1"
       - key: ALLOW_AI
         value: "0"
+      - key: CLOUD_MYSQL
+        value: "1"
+      - key: CLIP_STORAGE
+        value: database
+      - key: MYSQL_HOST
+        sync: false
+      - key: MYSQL_PORT
+        sync: false
+      - key: MYSQL_DATABASE
+        sync: false
+      - key: MYSQL_USER
+        sync: false
+      - key: MYSQL_PASSWORD
+        sync: false

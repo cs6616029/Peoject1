@@ -24,7 +24,17 @@ if ADMIN_HASH and USER=='admin': raise RuntimeError('APP_USER must differ from a
 SECRET=os.getenv('SESSION_SECRET','')
 if len(PASSWORD)<12 or len(SECRET)<32: raise RuntimeError('Run configure.py / setup.bat first: APP_PASSWORD and SESSION_SECRET required.')
 URL=os.getenv('DATABASE_URL') or 'sqlite:///'+str(DATA/'little_steps.db')
-engine=create_engine(URL,pool_pre_ping=True,connect_args={'check_same_thread':False} if URL.startswith('sqlite:') else {})
+if os.getenv('CLOUD_MYSQL')=='1':
+    import ssl
+    from sqlalchemy.engine import URL as DatabaseURL
+    URL=DatabaseURL.create('mysql+pymysql',username=os.environ['MYSQL_USER'],
+        password=os.environ['MYSQL_PASSWORD'],host=os.environ['MYSQL_HOST'],
+        port=int(os.environ['MYSQL_PORT']),database=os.environ['MYSQL_DATABASE'],
+        query={'charset':'utf8mb4'})
+    engine=create_engine(URL,pool_pre_ping=True,pool_recycle=900,
+                         connect_args={'ssl':ssl.create_default_context(),'connect_timeout':10})
+else:
+    engine=create_engine(URL,pool_pre_ping=True,connect_args={'check_same_thread':False} if URL.startswith('sqlite:') else {})
 meta=MetaData()
 # Versioned JSON state retains the V5.8 data model. A single transaction saves all sections.
 state=Table('center_state',meta,Column('id',Integer,primary_key=True),Column('revision',Integer,nullable=False),Column('payload',Text().with_variant(LONGTEXT(),'mysql'),nullable=False))

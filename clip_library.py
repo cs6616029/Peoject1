@@ -1,5 +1,7 @@
 """Private teacher-uploaded video library. Files are never served from static/."""
 import secrets, re, os, hashlib
+from sqlalchemy import LargeBinary
+from starlette.background import BackgroundTask
 from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse
@@ -21,6 +23,12 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
         Column('id', String(32), primary_key=True), Column('title', String(160), nullable=False),
         Column('category', String(80), nullable=False), Column('description', Text, nullable=False),
         Column('size', Integer, nullable=False), Column('created', String(40), nullable=False))
+    persistent=os.getenv('CLIP_STORAGE')=='database'
+    if persistent:
+        chunks=Table('ls_video_chunks',meta,
+            Column('clip',String(32),primary_key=True),
+            Column('part',Integer,primary_key=True),
+            Column('body',LargeBinary,nullable=False))
     meta.create_all(engine)
     def clean(title, category, description):
         if not all(isinstance(x,str) for x in (title,category,description)):
@@ -59,10 +67,15 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
             with tmp.open('rb') as f: header=f.read(16)
             if size<24 or header[4:8]!=b'ftyp' or not 8<=int.from_bytes(header[:4],'big')<=size:
                 raise HTTPException(415,'ไฟล์ไม่ใช่ MP4 ที่รองรับ')
-            os.replace(tmp,path)
+            if not persistent:os.replace(tmp,path)
             try:
                 with engine.begin() as c:
                     c.execute(insert(clips).values(id=id,**values,size=size,created=datetime.now(timezone.utc).isoformat()))
+                    if persistent:
+                        with tmp.open('rb') as f:
+                            # Keep each part below MySQL's BLOB limit.
+                            for part,body in enumerate(iter(lambda:f.read(60000),b'')):
+                                c.execute(insert(chunks).values(clip=id,part=part,body=body))
             except Exception:
                 path.unlink(missing_ok=True);raise
         finally:
@@ -70,7 +83,21 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
         return row(id)
     @app.get('/api/clips/{id}/video')
     def play_clip(id:str,r:Request):
-        auth(r);row(id);path=locate(id)
+        auth(r);item=row(id);path=locate(id)
+        if persistent:
+            temp=directory/(secrets.token_hex(16)+'.tmp')
+            try:
+                with engine.connect() as c,temp.open('xb') as f:
+                    query=select(chunks.c.body).where(chunks.c.clip==id).order_by(chunks.c.part)
+                    for body in c.execution_options(stream_results=True).execute(query).scalars():
+                        f.write(body)
+                if temp.stat().st_size!=item['size']:
+                    raise HTTPException(404,'ไม่พบไฟล์วิดีโอครบถ้วน')
+                return FileResponse(temp,media_type='video/mp4',headers={'Cache-Control':'private, no-store'},
+                                    background=BackgroundTask(temp.unlink,missing_ok=True))
+            except Exception:
+                temp.unlink(missing_ok=True)
+                raise
         if not path.is_file():raise HTTPException(404,'ไม่พบไฟล์วิดีโอ')
         return FileResponse(path,media_type='video/mp4',headers={'Cache-Control':'private, no-store'})
     @app.put('/api/clips/{id}')
@@ -83,6 +110,8 @@ def install_clip_routes(app, engine, meta, root, auth, database_url):
     @app.delete('/api/clips/{id}')
     def delete_clip(id:str,r:Request):
         auth(r);row(id)
-        with engine.begin() as c:c.execute(delete(clips).where(clips.c.id==id))
+        with engine.begin() as c:
+            if persistent:c.execute(delete(chunks).where(chunks.c.clip==id))
+            c.execute(delete(clips).where(clips.c.id==id))
         locate(id).unlink(missing_ok=True)
         return {'ok':True}
