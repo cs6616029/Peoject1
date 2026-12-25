@@ -140,7 +140,7 @@ function gameView(){
  const rowScore=(r,v,cl)=>`<div class="ev-mini ${cl}"><i style="width:${rate(v,r.n)}%"></i><span>${v}/${r.n} · ${rate(v,r.n)}%</span></div>`;
  const hist=db.sessions.map((r,i)=>{let rs=r.results.filter(realAnswer),pending=r.results.filter(needsReading).length;
  return [esc(r.date||r.day),esc((r.setId?r.title:null)||r.results[0]?.cat||r.title||'เกมใช่ / ไม่'),esc(phases[r.phase]||phases.practice),rs.length?rs.filter(a=>a.correct).length+'/'+rs.length+' · '+pct(rs)+'%':'—',pending?`<button class="btn secondary small" onclick="reviewRound(${i})">ตรวจคำตอบ (${pending})</button>`:'—']}).reverse();
- return `<section class="card"><div class="ev-line"><h3>เปรียบเทียบเกมใช่ / ไม่</h3><div class="ev-tools">${saved?btn('เล่นรอบก่อน',"play('pre')")+btn('เล่นรอบหลัง',"play('post')",'',!a):btn('สร้างชุดคำถาม',"createQuiz()",'')}</div></div>
+ return `<section class="card"><div class="ev-line"><h3>เปรียบเทียบเกมใช่ / ไม่</h3><div class="ev-tools">${saved?btn('เล่นรอบก่อน',"play('pre')")+btn('เล่นรอบหลัง',"play('post')",'',!a):btn('ไปเกมใช่ / ไม่',"openQuiz()",'')}</div></div>
  <div class="ev-grid three">${select('ชุดคำถาม',sets.size?[...sets]:[['','ยังไม่มีชุดคำถาม']],set,"choose('set',this.value)",'ev-set')}${select('ก่อนทำกิจกรรม',roundOptions(before),pre,"choose('pre',this.value)",'ev-pre')}${select('หลังทำกิจกรรม',roundOptions(after),post,"choose('post',this.value)",'ev-post')}</div>
  ${x?.n?`<div class="ev-graph"><div>${bar(x.a,'ก่อนทำกิจกรรม','prior')}${bar(x.b,'หลังทำกิจกรรม','later')}</div><div class="ev-delta"><strong>${diff(x)}</strong>จุดเปอร์เซ็นต์<br>${x.rows.length} คน · ${x.n} คู่คำตอบ</div></div>`:
  `<div class="ev-hint"><strong>${!a?'เริ่มจากรอบก่อนทำกิจกรรม':!b?'บันทึกรอบก่อนแล้ว · รอรอบหลัง':'ยังไม่มีคำตอบที่จับคู่ได้'}</strong><div>${!a?'เลือกชุดคำถามที่บันทึกไว้ แล้วเล่นรอบก่อนและรอบหลังด้วยชุดเดิม':!b?'เล่นรอบหลังด้วยชุดเดียวกัน ระบบจะแสดงกราฟเมื่อมีคำตอบที่ตรงคู่':'ตรวจคำตอบที่ขาด หรือเลือกรอบอื่นที่เด็กคนเดิมตอบข้อเดียวกัน'}</div></div>`}
@@ -380,6 +380,6 @@ function pageView(){
  ${tab==='game'?gameView():tab==='history'?entries():form(draft)}</div>`
 }
 return {page:pageView,show,openChild,leave,dirty:()=>edited,wire,mark,compare,choose,play,quizShortcut,afterRound,openGame,saveDoc,status,setStatus,clearInk,edit,download,remove,formPDF,gamePDF,
- createQuiz(){gameTab='creator';go('game')},filterDocs(v){filter=v;render()},search(v){query=v;$('ev-doc-list').innerHTML=entryList()}}
+ openQuiz(){gameTab='quiz';go('game')},filterDocs(v){filter=v;render()},search(v){query=v;$('ev-doc-list').innerHTML=entryList()}}
 })();
 
